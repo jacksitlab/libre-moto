@@ -165,6 +165,15 @@ main { flex: 1 0 auto; }
 .lm-footer a:hover, .lm-footer a:focus { color: var(--lm-orange); }
 .footer-note { color: #6a6a6a; font-size: .8rem; }
 
+/* --- first-visit privacy notice (Bootstrap modal, see js/i18n.js) ------- */
+.lm-privacy {
+  background: var(--lm-surface-2);
+  border: 1px solid var(--lm-border);
+}
+.lm-privacy .modal-header { border-bottom-color: var(--lm-border); }
+.lm-privacy .modal-footer { border-top: none; }
+.lm-privacy .modal-title { color: var(--lm-ink); }
+
 /* =========================================================================
    Hero: animated wordmark — variant A "assembly" (see animation-demo.html).
    Pure CSS on an inline SVG; classes "play a" are set statically in the HTML

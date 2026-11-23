@@ -95,6 +95,14 @@
     },
     "home-status-btn": { de: "Roadmap im Repo", en: "Roadmap in the repo" },
 
+    /* privacy notice (first-visit popup) */
+    "privacy-title": { de: "Datenschutz und Privatsphäre", en: "Privacy and Data security" },
+    "privacy-text": {
+      de: "Diese Website erhebt keine Daten. Keine Cookies, kein Analytics, keine externen Dienstleister, kein Tracking — die gesamte Seite läuft ohne third-party Anfragen. Deine Sprachwahl wird nur lokal in deinem Browser gespeichert.",
+      en: "This website collects no data. No cookies, no analytics, no external services, no tracking — the entire page runs without any third-party requests. Your language choice is stored only locally in your browser."
+    },
+    "privacy-ok": { de: "Verstanden", en: "Got it" },
+
     /* setup */
     "setup-title": { de: "Setup — LibreMoto", en: "Setup — LibreMoto" },
     "setup-heading": { de: "Setup", en: "Setup" },
@@ -261,10 +269,54 @@
     return nav.indexOf("de") === 0 ? "de" : "en";
   }
 
+  /* --- first-visit privacy notice ---------------------------------------
+     Shown once per browser (localStorage flag). The site itself sets no
+     cookies and loads no third-party resources — the popup only says so.
+     Built in JS so every page gets it without duplicating markup. */
+  function maybeShowPrivacyNotice() {
+    var acknowledged = false;
+    try { acknowledged = localStorage.getItem("lm-privacy-ok") === "1"; } catch (e) { /* private mode */ }
+    if (acknowledged || !window.bootstrap || !bootstrap.Modal) return;
+
+    var el = document.createElement("div");
+    el.innerHTML =
+      '<div class="modal fade" id="privacy-notice" tabindex="-1" aria-labelledby="privacy-notice-title" aria-hidden="true">' +
+        '<div class="modal-dialog modal-dialog-centered">' +
+          '<div class="modal-content lm-privacy">' +
+            '<div class="modal-header">' +
+              '<h2 class="modal-title h5" id="privacy-notice-title" data-i18n="privacy-title">Datenschutz und Privatsphäre</h2>' +
+            '</div>' +
+            '<div class="modal-body">' +
+              '<p class="mb-0 text-secondary small" data-i18n="privacy-text"></p>' +
+            '</div>' +
+            '<div class="modal-footer">' +
+              '<button type="button" class="btn btn-lm-orange" id="privacy-notice-ok" data-i18n="privacy-ok">Verstanden</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(el);
+    // the modal is built after the initial setLang() pass — translate it now
+    setLang(document.documentElement.getAttribute("lang") || "de");
+
+    var modal = new bootstrap.Modal(el.querySelector(".modal"), {
+      backdrop: "static",
+      keyboard: false
+    });
+    el.querySelector("#privacy-notice-ok").addEventListener("click", function () {
+      try { localStorage.setItem("lm-privacy-ok", "1"); } catch (e) { /* private mode */ }
+      modal.hide();
+      // drop the popup DOM once it is fully hidden
+      el.addEventListener("hidden.bs.modal", function () { el.remove(); });
+    });
+    modal.show();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll("[data-lang]").forEach(function (btn) {
       btn.addEventListener("click", function () { setLang(btn.getAttribute("data-lang")); });
     });
     setLang(initialLang());
+    maybeShowPrivacyNotice();
   });
 })();
