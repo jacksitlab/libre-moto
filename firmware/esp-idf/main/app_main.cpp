@@ -307,13 +307,31 @@ static void my_touchpad_read(lv_indev_t *indev, lv_indev_data_t *data) {
 }
 
 /* ================================================================
- * Brightness (persisted in NVS)
+ * Brightness (persisted in NVS — debounced)
  * ================================================================ */
+/* NVS wear guard: every brightness swipe step used to hit nvs_set_i32 +
+ * nvs_commit immediately (10 writes per gesture) — NVS sectors survive
+ * ~100k erase cycles, making idle brightness play the most realistic
+ * flash killer on the device. The value now settles first: commit only
+ * 500 ms after the LAST change (gesture end) or on the next boot. A
+ * power cut inside that window loses one brightness tweak — fine. */
+static bool brightness_dirty = false;
+static uint32_t brightness_dirty_ms = 0;
+
 static void apply_brightness(int pct) {
     if (pct < BRIGHTNESS_MIN_PCT) pct = BRIGHTNESS_MIN_PCT;
     if (pct > 100) pct = 100;
     brightness_pct = pct;
     backlight_set(brightness_pct);
+    brightness_dirty = true;
+    brightness_dirty_ms = lm_millis();
+}
+
+/* Called from the display loop: persist once the value settled. */
+static void brightness_commit_if_settled(void) {
+    if (!brightness_dirty) return;
+    if ((int32_t)(lm_millis() - brightness_dirty_ms) < 500) return;
+    brightness_dirty = false;
     nvs_set_i32(s_nvs, "bright", brightness_pct);
     nvs_commit(s_nvs);
 }
@@ -466,11 +484,6 @@ static void create_info_screen(void) {
 /* ================================================================
  * NavData → UI / state machine (protocol.md §2 semantics)
  * ================================================================ */
-static void render_nav_from_state(void) {
-    /* band content is painted into the frame by render_map_display; the
-       LVGL objects stay hidden (verified architecture). */
-}
-
 static void on_nav_state(const NavState *st) {
     g_nav = *st;
     have_nav = true;
@@ -569,7 +582,13 @@ static const char *app_state_name(AppState s) {
     }
 }
 
-static void publish_status(void) {
+/* publish_status() runs on BOTH tasks (COMM callbacks + the display
+ * loop's ui-queue drain) and formats into one static buffer — guard it
+ * so concurrent calls can't interleave the snprintf with the
+ * ble_link_update_status() copy. */
+static SemaphoreHandle_t g_status_mux = NULL;
+
+static void publish_status_locked(void) {
     static char payload[180];
     snprintf(payload, sizeof payload,
              "{\"v\":1,\"state\":\"%s\",\"ble_rx_count\":%u,"
@@ -584,6 +603,16 @@ static void publish_status(void) {
     if (ble_link_connected()) {
         ble_link_update_status(payload);
     }
+}
+
+static void publish_status(void) {
+    if (g_status_mux == NULL) {         /* pre-init: single task anyway */
+        publish_status_locked();
+        return;
+    }
+    xSemaphoreTake(g_status_mux, portMAX_DELAY);
+    publish_status_locked();
+    xSemaphoreGive(g_status_mux);
 }
 
 /* ================================================================
@@ -1150,6 +1179,33 @@ static void handle_gesture_state(void) {
 }
 
 /* ================================================================
+ * Display-loop heartbeat (task-watchdog insurance)
+ * ================================================================ */
+/* The display loop has no other liveness proof: the task watchdog (if
+ * enabled) only catches IDLE starvation, and a silent hang here leaves
+ * a frozen map with no trace in the log. One line every 10 s costs
+ * nothing on the serial console and timestamps the loop's worst-case
+ * iteration for post-mortem analysis of user-reported freezes. */
+static void loop_heartbeat(void) {
+    static uint32_t hb_last_ms = 0;
+    static uint32_t hb_worst_iter_ms = 0;
+    static uint32_t hb_iter_start_ms = 0;
+    const uint32_t now = lm_millis();
+    if (hb_iter_start_ms == 0) hb_iter_start_ms = now;
+    const uint32_t iter = now - hb_iter_start_ms;
+    if (iter > hb_worst_iter_ms) hb_worst_iter_ms = iter;
+    hb_iter_start_ms = now;
+    if (now - hb_last_ms >= 10000) {
+        hb_last_ms = now;
+        ESP_LOGI(TAG, "[HB] loop ok, worst iteration %u ms, heap %u KB int / %u KB SPI",
+                 (unsigned)hb_worst_iter_ms,
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+        hb_worst_iter_ms = 0;
+    }
+}
+
+/* ================================================================
  * COMM task
  * ================================================================ */
 static void comm_task(void *arg) {
@@ -1262,15 +1318,16 @@ extern "C" void app_main(void) {
     g_map_mux = xSemaphoreCreateMutex();
     g_ui_mux = xSemaphoreCreateMutex();
     g_map_parse_mux = xSemaphoreCreateMutex();
+    g_status_mux = xSemaphoreCreateMutex();
     ui_free = UI_Q_SIZE;
-    if (!g_map_mux || !g_ui_mux || !g_map_parse_mux) {
+    if (!g_map_mux || !g_ui_mux || !g_map_parse_mux || !g_status_mux) {
         ESP_LOGE(TAG, "[FATAL] hand-off mutex creation failed");
         while (true) vTaskDelay(pdMS_TO_TICKS(1000));
     }
 
     /* BLE GATT server */
     {
-        struct ble_link_cb ble_cb = {0};
+        struct ble_link_cb ble_cb = {};
         ble_cb.on_nav = on_ble_nav;
         ble_cb.on_map_frame = on_ble_map_frame;
         ble_cb.on_ctrl = on_ble_ctrl;
@@ -1301,7 +1358,9 @@ extern "C" void app_main(void) {
         map_blit_if_new();
         handle_gesture_state();
         handle_state_timeouts();
+        brightness_commit_if_settled();
         lv_timer_handler();
+        loop_heartbeat();
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 }

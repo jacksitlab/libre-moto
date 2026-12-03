@@ -64,6 +64,14 @@ static uint8_t s_map_out_buf[MAP_REASM_MAX_FRAME];
 static char s_status_json[160];
 static bool s_status_valid = false;
 
+/* CCCD state of the Status characteristic (written by the peer).
+ * Without this gate the server fires an indication/notify on EVERY
+ * NavData write (5 Hz) even when nobody subscribed — wasted ATT
+ * airtime and a GATT error on stacks that check. Bluedroid keeps the
+ * attribute value (reads stay served); the notify is skipped until
+ * the peer actually set the descriptor. */
+static bool s_status_cccd_on = false;
+
 static volatile bool s_connected = false;
 static volatile bool s_adv_running = false;
 static volatile uint32_t s_adv_restart_at = 0;
@@ -275,6 +283,7 @@ static void gatts_event_handler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_
         s_adv_restart_at = lm_millis() + AD_RESTART_JITTER_MS;
         s_adv_running = false;
         s_conn_params_due_ms = 0;
+        s_status_cccd_on = false;   /* fresh peer must re-subscribe */
         map_reset();
         ESP_LOGI(TAG, "disconnected (adv restart in ~3 s)");
         break;
@@ -287,8 +296,13 @@ static void gatts_event_handler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_
             map_feed(param->write.value, param->write.len);
         } else if (h == s_handle_table[IDX_CTRL_VAL]) {
             queue_ctrl(param->write.value, param->write.len);
+        } else if (h == s_handle_table[IDX_STATUS_CFG]) {
+            /* CCCD write: bit0 = notifications enabled */
+            s_status_cccd_on = (param->write.len >= 2 &&
+                                (param->write.value[0] & 0x01) != 0);
+            ESP_LOGI(TAG, "status CCCD %s", s_status_cccd_on ? "on" : "off");
         }
-        /* CCCD writes are auto-responded by the stack. */
+        /* auto-responded by the stack otherwise */
         break;
     }
 
@@ -470,21 +484,19 @@ void ble_link_update_status(const char *json) {
     s_status_valid = true;
 
     if (s_connected && s_attr_tab_ready) {
-        /* serve reads from the stored attribute value + notify subscribers */
+        /* serve reads from the stored attribute value */
         esp_ble_gatts_set_attr_value(s_handle_table[IDX_STATUS_VAL],
                                      (uint16_t)len, (uint8_t *)s_status_json);
-#if ESP_IDF_VERSION_MAJOR >= 6
-        /* v6 signature: (gatts_if, conn_id, attr_handle, value_len, value, need_confirm) */
+        /* notify ONLY subscribers (CCCD set) — 5 Hz blind indications
+         * burn ATT airtime and some stacks log an error per send.
+         * Signature is (…, value_len, value, need_confirm) in BOTH
+         * IDF v5.3 and v6.x (verified against both headers) — one call,
+         * no version guard. The old v5 branch passed (value, len) and
+         * only compiled because of int/pointer casts. */
         esp_ble_gatts_send_indicate(s_gatts_if, s_conn_id,
                                     s_handle_table[IDX_STATUS_VAL],
                                     (uint16_t)len, (uint8_t *)s_status_json, false);
-#else
-        esp_ble_gatts_send_indicate(s_gatts_if, s_conn_id,
-                                    s_handle_table[IDX_STATUS_VAL],
-                                    (uint8_t *)s_status_json, (uint16_t)len, false);
-#endif
     }
 }
 
 bool ble_link_connected(void) { return s_connected; }
-uint32_t ble_link_rx_count(void) { return 0; }

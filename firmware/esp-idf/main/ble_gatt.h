@@ -39,7 +39,6 @@ void ble_link_init(const struct ble_link_cb *cb);
 void ble_link_poll(void);
 void ble_link_update_status(const char *json);
 bool ble_link_connected(void);
-uint32_t ble_link_rx_count(void);
 
 /* millis() replacement provided by app_main.c (esp_timer-based). */
 uint32_t lm_millis(void);

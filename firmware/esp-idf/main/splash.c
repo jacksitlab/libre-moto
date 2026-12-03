@@ -105,13 +105,13 @@ static uint16_t *s_anim_fb = NULL;
 
 static uint16_t *anim_fb(void) {
     if (!s_anim_fb) {
-        /* prefer PSRAM (450 KB), fall back to internal */
+        /* PSRAM only — deliberately NO internal-RAM fallback: 450 KB
+         * from internal RAM would starve the BLE stack right after
+         * (hci inits failed bootloop). Without PSRAM the static logo
+         * fallback below runs instead — a missing animation is fine,
+         * a bootloop is not. */
         s_anim_fb = (uint16_t *)heap_caps_malloc(
             sizeof(uint16_t) * SCREEN_W * SCREEN_H, MALLOC_CAP_SPIRAM);
-        if (!s_anim_fb) {
-            s_anim_fb = (uint16_t *)heap_caps_malloc(
-                sizeof(uint16_t) * SCREEN_W * SCREEN_H, MALLOC_CAP_8BIT);
-        }
         if (s_anim_fb) {
             for (size_t i = 0; i < (size_t)SCREEN_W * SCREEN_H; i++)
                 s_anim_fb[i] = 0x0000;
