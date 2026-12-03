@@ -40,13 +40,21 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val REQ_PERMS = 42
         const val CONNECT_TIMEOUT_MS = 15_000L
-        val PERMS = if (android.os.Build.VERSION.SDK_INT >= 31)
+        private val PERMS = if (android.os.Build.VERSION.SDK_INT >= 31)
             arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.BLUETOOTH_CONNECT,
             )
         else
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
+        /** Notification permission (Android 13+): without it the
+         *  StreamService foreground notification is invisible, so the
+         *  user cannot see or stop the stream from the shade. */
+        private fun notifPerm(): Array<String> =
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+            else emptyArray()
     }
 
     private val logListener: (String) -> Unit = { line -> renderLog(line) }
@@ -68,8 +76,8 @@ class MainActivity : AppCompatActivity() {
         logToggle.setOnClickListener { toggleLog() }
 
         // Menu (⋮) top right: classic PopupMenu — deterministic
-        // visible regardless of theme (the toolbar only showed
-        // den Titel, keine drei Punkte).
+        // visible regardless of theme (the toolbar variant only ever
+        // showed the title, never the three dots).
         findViewById<TextView>(R.id.menu_btn).setOnClickListener { anchor ->
             val pm = android.widget.PopupMenu(this, anchor)
             pm.menuInflater.inflate(R.menu.menu_main, pm.menu)
@@ -185,7 +193,8 @@ class MainActivity : AppCompatActivity() {
     // ---- permissions ------------------------------------------------
 
     private fun ensurePerms() {
-        val missing = PERMS.filter {
+        val wanted = PERMS + notifPerm()
+        val missing = wanted.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         if (missing.isNotEmpty()) {

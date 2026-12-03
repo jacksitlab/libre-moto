@@ -90,6 +90,7 @@
     <string name="log_convert_start">Konvertiere %1$s …</string>
     <string name="log_download_done">%1$s: %2$d Straßen, %3$d MB — fertig (%4$d s)</string>
     <string name="log_download_failed">%1$s fehlgeschlagen: %2$s</string>
+    <string name="log_download_md5_mismatch">%1$s: Download beschädigt (MD5 stimmt nicht) — bitte erneut versuchen</string>
     <string name="log_region_deleted">Region gelöscht: %1$s</string>
     <string name="log_maps_loaded_v2">maps: %1$s = %2$d Straßen, Format v2 (mit Geschwindigkeitsbegrenzungen), %3$d Straßen mit Begrenzung</string>
     <string name="log_maps_loaded_v1">maps: %1$s = %2$d Straßen, Format v1 (ohne!), %3$d Straßen mit Begrenzung</string>

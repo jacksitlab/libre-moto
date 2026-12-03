@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Eine Zeile der installierten Karten: Name | Status | Größe.
-     Layout: LinearLayout horizontal mit fixen Breitenanteilen —
-     Status-Spalte mittig, Größe rechtsbündig. -->
+<!-- One installed-region row: name | status | size (table look).
+     Horizontal LinearLayout with fixed width shares — status column
+     centred, size column right-aligned. Real values are set by the
+     adapter in MapsActivity.renderInstalled(). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/row"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -19,7 +21,7 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:textSize="15sp"
-        android:text="Name" />
+        tools:text="Name" />
 
     <TextView
         android:id="@+id/col_status"
@@ -38,7 +40,7 @@
         android:layout_marginStart="12dp"
         android:minWidth="64dp"
         android:gravity="end"
-        android:text="0 MB"
-        android:textSize="12sp" />
+        android:textSize="12sp"
+        tools:text="0 MB" />
 
 </LinearLayout>

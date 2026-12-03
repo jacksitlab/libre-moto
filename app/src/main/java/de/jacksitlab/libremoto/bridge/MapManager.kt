@@ -212,10 +212,27 @@ class MapManager(
     private fun String.splitWhitespace(): List<String> =
         split(' ', '\t', '\r', '\n').filter { it.isNotBlank() }
 
+    /** Hex md5 of a file (streamed, 64 KB chunks) — null on error. */
+    private fun md5OfFile(f: File): String? = try {
+        val md = java.security.MessageDigest.getInstance("MD5")
+        f.inputStream().use { inp ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = inp.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it) }
+    } catch (_: Exception) { null }
+
     // --------------------------------------------------------------- download
 
     /** Download + convert a region (network + CPU). Executor thread.
-     *  progress: (phase, percent) — phase 0 = download, 1 = convert. */
+     *  progress: (phase, percent) — phase 0 = download, 1 = convert.
+     *  The downloaded pbf is verified against Geofabrik's md5 before
+     *  conversion — a truncated/corrupted download would otherwise be
+     *  converted into a silently broken .lmm. */
     fun downloadRegion(region: GeofabrikRegion, onDone: (Boolean) -> Unit,
                        progress: ((Int, Int) -> Unit)? = null) {
         executor.execute {
@@ -224,7 +241,8 @@ class MapManager(
                 ui(resources.getString(R.string.log_download_start, region.name))
                 val tmp = File(context.cacheDir, "${region.id}.osm.pbf")
                 // Geofabrik's md5 for the pbf — stored in .meta for UPDATE
-                // detection (checkUpdates compares it later)
+                // detection (checkUpdates compares it later) AND verified
+                // against the downloaded file below.
                 val md5 = try {
                     val txt = httpGet(region.pbfUrl + ".md5").trim()
                     txt.splitWhitespace().firstOrNull { it.length == 32 }?.lowercase()
@@ -233,6 +251,17 @@ class MapManager(
                     val pct = if (total > 0) (done * 100 / total).toInt() else 0
                     ui(resources.getString(R.string.log_download_progress, region.name, done / 1048576, total / 1048576))
                     progress?.invoke(0, pct)
+                }
+                if (md5 != null) {
+                    val local = md5OfFile(tmp)
+                    if (local != md5) {
+                        tmpSafeDelete(region.id)
+                        ui(resources.getString(R.string.log_download_md5_mismatch, region.name))
+                        log("maps: md5 mismatch for ${region.id}: download $local, expected $md5")
+                        onDone(false)
+                        return@execute
+                    }
+                    log("maps: ${region.id} md5 verified")
                 }
                 ui(resources.getString(R.string.log_convert_start, region.name))
                 progress?.invoke(1, 0)

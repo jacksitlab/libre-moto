@@ -14,7 +14,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
-        <!-- Fortschritt: Download + Konvertierung (über dem Inhalt, beide Tabs) -->
+        <!-- Progress: download + conversion (above the content, both tabs) -->
         <TextView
             android:id="@+id/dl_label"
             android:layout_width="match_parent"
@@ -41,7 +41,7 @@
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <!-- Tab 1: verfügbare Karten (Hierarchie-Drill-down) -->
+            <!-- Tab 1: available maps (hierarchy drill-down) -->
             <LinearLayout
                 android:id="@+id/tab_available"
                 android:layout_width="match_parent"
@@ -65,7 +65,7 @@
                     android:layout_weight="1" />
             </LinearLayout>
 
-            <!-- Tab 2: installierte Karten -->
+            <!-- Tab 2: installed maps -->
             <LinearLayout
                 android:id="@+id/tab_installed"
                 android:layout_width="match_parent"

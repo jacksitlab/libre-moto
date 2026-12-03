@@ -82,10 +82,11 @@ class OsmAndNavSource(
         private set
 
     // ---- speed-adaptive zoom -------------------------------------------
-    // Voraussicht je nach Tempo: ~500 m in der Stadt (langsam, ≤ 30 km/h),
-    // ~1000 m ahead (fast, ≥ 100 km/h), linear in between.
-    // Skala: 240 px sind vor dem Fahrzeug sichtbar (480-px-Panel, Fahrzeug
-    // mittig) → scale = 240 / lookahead_m × 100 (px/m × 100).
+    // Lookahead by speed: ~500 m in the city (slow, ≤ 30 km/h), ~1000 m
+    // ahead (fast, ≥ 100 km/h), linear in between.
+    // Scale: 480 px are visible ahead of the vehicle (AHEAD_PX on the
+    // round panel, vehicle at one third from the bottom)
+    // → scale = AHEAD_PX / lookahead_m × 100 (px/m × 100).
     private val zoomMinLookaheadM = 500.0
     private val zoomMaxLookaheadM = 1000.0
     private val zoomLowSpeedKmh = 30.0
@@ -122,10 +123,10 @@ class OsmAndNavSource(
     private var trailMetres = 0.0
 
     /** Current projection scale px/m × 100 (soft-follows the speed). */
-    @Volatile private var dynamicScale = 24   // Start: 1000 m Voraussicht
+    @Volatile private var dynamicScale = 24   // start: 1000 m lookahead
     /** Lookahead in m that the current dynamicScale covers (for the road radius). */
     @Volatile private var currentLookaheadM = 1000.0
-    /** Zoom-Hysterese: true = der Zoom folgt dem Ziel gerade (siehe 2c). */
+    /** Zoom hysteresis: true = the zoom is currently tracking the target (see 2c). */
     @Volatile private var zoomTracking = true
 
     /** Target scale from the smoothed speed (px/m × 100).
@@ -142,14 +143,14 @@ class OsmAndNavSource(
         return (MapProjector.AHEAD_PX / lookahead * 100.0).toInt()
     }
 
-    /** DISCRETE zoom levels: quantize the continuous target to steps of 8
-     *  (scale 24 = 1000 m, 32 = 750 m, 40 = 600 m, 48 = 500 m …) with a
-     *  ±(step/2+2) hysteresis. The EMA speed wobbles ±10 km/h in the city —
-     *  a continuously-tracked scale made the window breathe constantly
+    /** DISCRETE zoom levels: quantize the continuous target to steps of 16
+     *  (scale 24 = 1000 m, 40 = 600 m, 56 = ~430 m lookahead …) with a
+     *  ±12 hysteresis (step/2 + 4). The EMA speed wobbles ±10 km/h in the
+     *  city — a continuously-tracked scale made the window breathe constantly
      *  (96 changes in 7 min in lm-4.log), and every scale step dropped and
      *  re-added the streets at the window edge (visible flicker). With
      *  quantized levels the window only changes on REAL speed changes. */
-    private var quantTargetScale = 24   // start: long Voraussicht
+    private var quantTargetScale = 24   // start: long lookahead
     private var lastZoomChangeMs = 0L
 
     /** Min dwell time per zoom level: the level must HOLD this long
@@ -502,6 +503,9 @@ class OsmAndNavSource(
             // ramp at most ±2 per tick toward the discrete level (no jump)
             dynamicScale = if (kotlin.math.abs(diff) <= 2) target
                            else dynamicScale + (if (diff > 0) 2 else -2)
+            // AIDL-fallback query radius reference: half the visible
+            // window (BEHIND_PX half of the 480-px circle ≈ 160-240 px
+            // ahead of the vehicle centre at MAP_CY).
             currentLookaheadM = 320.0 / (dynamicScale / 100.0)
             if (dynamicScale != lastLoggedScale) {
                 log(resources.getString(R.string.log_osmand_zoom, "%.0f".format(smoothedSpeedKmh), "%.0f".format(currentLookaheadM), dynamicScale))

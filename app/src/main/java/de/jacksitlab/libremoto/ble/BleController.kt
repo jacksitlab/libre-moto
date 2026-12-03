@@ -355,7 +355,7 @@ class BleController(private val context: Context, private val res: Resources, lo
                     d.value = android.bluetooth.BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                     g.writeDescriptor(d)
                 }
-                log("Status-Notify abonniert")
+                log(res.getString(R.string.log_status_subscribed))
             } catch (e: Exception) { log(res.getString(R.string.log_status_notify_failed, e)) }
         }
 

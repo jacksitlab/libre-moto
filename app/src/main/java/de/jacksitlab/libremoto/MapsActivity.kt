@@ -1,6 +1,5 @@
 package de.jacksitlab.libremoto
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
 import android.os.Handler
@@ -11,15 +10,17 @@ import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.TabHost
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import de.jacksitlab.libremoto.bridge.GeofabrikRegion
 import de.jacksitlab.libremoto.bridge.MapManager
 
 /** Map manager: tabs (available / installed).
  *  The "available" tab drills through the Geofabrik hierarchy:
- *  Kontinent → Land → Bundesland (wie OsmAnd). Antippen einer Region
+ *  continent → country → state (like OsmAnd). Tapping a region
  *  childless regions start the download; regions with children open
  *  the next level (breadcrumbs + back button). */
-class MapsActivity : Activity() {
+class MapsActivity : ComponentActivity() {
 
     private lateinit var mapManager: MapManager
     private val main = Handler(Looper.getMainLooper())
@@ -69,16 +70,21 @@ class MapsActivity : Activity() {
             showRegionActions(region, updateState[id] == false)
         }
 
-        refresh()
-    }
+        // Back navigation via the dispatcher (onBackPressed() override
+        // is deprecated): climb the drill-down stack first, leave the
+        // activity only at the top level.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (drillStack.isNotEmpty()) {
+                    drillStack.removeAt(drillStack.size - 1)
+                    refreshAvailable()
+                } else {
+                    finish()
+                }
+            }
+        })
 
-    override fun onBackPressed() {
-        if (drillStack.isNotEmpty()) {
-            drillStack.removeAt(drillStack.size - 1)
-            refreshAvailable()
-        } else {
-            super.onBackPressed()
-        }
+        refresh()
     }
 
     private fun refresh() {
@@ -103,7 +109,7 @@ class MapsActivity : Activity() {
         val parent = drillStack.lastOrNull()
         val children = mapManager.childRegions(parent)
         shownRegions = children
-        // breadcrumb: Kontinente / Europe / Germany / …
+        // breadcrumb: continents / Europe / Germany / …
         val path = ArrayList<String>()
         var p = parent
         while (p != null) {

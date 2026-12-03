@@ -20,9 +20,10 @@ import android.content.Context
  *    9 — maps: sizes on installed tab + Geofabrik md5 update check
  *   10 — installed tab as table: name/status/size columns, zebra rows,
  *        tap → action sheet (update/delete)
+ *   11 — Android 13+ notification permission; phone battery in NavData
  */
 object BuildStamp {
-    const val UI_VERSION = 10
+    const val UI_VERSION = 11
     fun id(ctx: Context): String = try {
         val pkg = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         "UI v$UI_VERSION · ${pkg.versionName}"

@@ -452,7 +452,7 @@ object FrameBuilder {
         }
         prevFrameStreetKeys = sentAnchors
         log?.invoke("frame: route + ${totalSegs - 1} roads " +
-            "(${segments.sumOf { it.points.size }} pts, ${budgetBytes}B Budget restlich)")
+            "(${segments.sumOf { it.points.size }} pts, ${budgetBytes}B budget left)")
         // FLAG_SCALE_BAR dropped: the user removed the scale bar from the
         // display ("nobody needs metre numbers while riding") — the flag
         // made the PREVIEW renderer draw a two-bar scale at (20..120,455)

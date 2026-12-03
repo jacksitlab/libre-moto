@@ -193,7 +193,7 @@ object LmmBuilder {
     data class Built(val bytes: ByteArray, val roadCount: Int, val tileCount: Int, val droppedIncomplete: Int)
 
     /** Build a .lmm byte blob from a pbf scan result. Frees the scan data
-     *  (ways) as it goes: on Bundesland-sized regions scan data AND build
+     *  (ways) as it goes: on state sized regions scan data AND build
      *  result together exceed the 256 MB tablet heap. */
     fun build(res: OsmPbfResult): Built {
         // resolve way → polyline; drop ways with missing node coords.

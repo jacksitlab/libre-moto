@@ -93,7 +93,7 @@ class StreamService : Service() {
         // — 2-3 threads each sent 5 Hz = 10-15 slightly-offset frames/s
         // (the firmware's [FPS] 9-15), the map jumped between the
         // threads' positions and every thread's frame reset the DR
-        // drift — the user's 'ruckeln'.
+        // drift — the user's stuttering.
         val current = pumpThread.get()
         if (current?.isAlive == true) {
             Log.d(TAG, "pump already running — no second thread")
@@ -136,8 +136,13 @@ class StreamService : Service() {
      *  pipeline is only detectable with traffic — the wedge detector
      *  needs writes to reject) and lets the firmware see the link is
      *  alive. 5 s = far below the 15 s link timeout, negligible airtime. */
-    private var lastBeatMs = 0L
+    @Volatile private var lastBeatMs = 0L
     private var pumpStat = 0
+
+    /** Phone battery pull interval (NavData batt_pct). */
+    private var lastBattPullMs = 0L
+    @Volatile private var phoneBattPct: Int? = null
+    private val battIntervalMs = 30_000L
 
     /** Fixed pump cycle: work + sleep = 200 ms -> 5 Hz steady. */
     private val PUMP_PERIOD_MS = 200L
@@ -166,8 +171,14 @@ class StreamService : Service() {
             return   // no map frames, no nav data without navigation
         }
         idleAnnounced = false
+        // Phone battery: sticky-intent read, cheap but not per-tick.
+        val nowBatt = System.currentTimeMillis()
+        if (nowBatt - lastBattPullMs >= battIntervalMs) {
+            lastBattPullMs = nowBatt
+            phoneBattPct = s.batteryPercent()
+        }
         val nd = if (mapEnabled) nav.copy(mapOn = true) else nav
-        b.sendNavData(nd.toJson())
+        b.sendNavData(nd.copy(battPct = phoneBattPct).toJson())
         if (mapEnabled) {
             try {
                 val f = s.mapFrame(nextSeq())
@@ -204,7 +215,7 @@ class StreamService : Service() {
 
     private fun buildNotification(text: String): Notification {
         val builder = Notification.Builder(this, CH_ID)
-            .setContentTitle("LibreMoto")
+            .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)

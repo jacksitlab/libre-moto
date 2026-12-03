@@ -17,7 +17,7 @@
  *           the sorted table (binary search), store its coords in two
  *           parallel IntArrays aligned with the id table.
  *
- * Peak memory for a Bundesland (~5 M referenced nodes, ~500 k ways):
+ * Peak memory for a German state sized region (~5 M referenced nodes, ~500 k ways):
  *   ways ≈ 30 MB + id table 40 MB + coords 40 MB ≈ 110 MB — fits the
  *   256 MB app heap where a boxed HashMap needed 4-6× that.
  *
@@ -42,7 +42,7 @@ class OsmWay(val id: Long, val highway: String, val refs: LongArray, val maxspee
 
 /** Scan result: ways + a primitive id→coord table (binary-searched).
  *  After LmmBuilder.build() consumed the ways, call releaseWays() — on
- *  Bundesland-sized regions the way list alone is ~65 MB and the 256 MB
+ *  state sized regions the way list alone is ~65 MB and the 256 MB
  *  tablet heap cannot hold scan data AND build result at once. */
 class OsmPbfResult(val ways: java.util.ArrayList<OsmWay?>, private val ids: LongArray,
                    private val lats: IntArray, private val lons: IntArray) {
