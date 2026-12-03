@@ -2,11 +2,11 @@
 
 An open-source navigation/map display for motorcycle handlebars, built on the **ESP32-S3 + round touch display** hardware. Currently supports the **CrowPanel 2.1"** (ST7701S, 480×480) and the **Waveshare AMOLED 1.75C** (CO5300, 466×466) is in progress. All input is **touch** (tap / hold / swipe).
 
-🌐 [Website](https://libre-moto.jacks-it-lab.de) · [Docs](docs/) · [Issues](https://github.com/jacksitlab/libre-moto/issues)
+🌐 [Website](https://libre-moto.org) · [Docs](docs/) · [Issues](https://github.com/jacksitlab/libre-moto/issues)
 
 The display receives navigation data (turn instructions + a minimalistic vector map) via **Bluetooth Low Energy** from a smartphone (osmAnd + companion app) and shows them **glove-friendly** and **without distraction**, with a minimalist interface that keeps the focus on the road.
 
-The board ships with a **serial self-test** (`mt0`–`mt3`) that drives the full BLE pipeline from a terminal, so you can verify the map renderer, state machine, and touch UI without a phone. See `firmware/README_TESTS.md`.
+The board ships with a **serial self-test** (`mt0` – `mt3`) that drives the full BLE pipeline from a terminal, so you can verify the map renderer, state machine, and touch UI without a phone. See `README_TESTS.md`.
 
 ## Status: Phases A + B.1 + C.1 + C.2 (app v1) done. Next: Waveshare AMOLED support + B.2
 
@@ -64,11 +64,11 @@ Details in [`docs/hardware.md`](docs/hardware.md).
 │   ├── src/ble/             # GATT server (NavData, Status, MapData, Control)
 │   ├── src/map/             # MapData binary frame (protocol.md §4)
 │   ├── test/                # native C++ unit tests (g++ — no hardware needed)
-│   ├── libraries/           # vendored lvgl 9.5.0 + lv_conf.h (IDF component)
-│   └── README_TESTS.md      # how to build & run the native unit tests
+│   └── libraries/           # vendored lvgl 9.5.0 + lv_conf.h (the only IDF external component)
+├── README_TESTS.md          # firmware host tests: build & run guide
 └── app/                     # Android companion app (Kotlin, classic XML, minSdk 29)
     ├── build.gradle.kts     # Gradle Kotlin DSL, single module
-    ├── src/main/java/dev/jacklibre/libremoto/
+    ├── src/main/java/de/jacksitlab/libremoto/
     │   ├── MainActivity.kt  # UI + BLE + NavSource wiring
     │   ├── ble/BleController.kt   # GATT client (scan, MTU, notify, writes)
     │   ├── protocol/NavData.kt    # JSON encoder (protocol.md §2)
@@ -77,11 +77,11 @@ Details in [`docs/hardware.md`](docs/hardware.md).
     │       ├── NavSource.kt       # data contract for the BLE sender
     │       ├── MockNavSource.kt   # canned route — bring-up without osmAnd
     │       └── OsmAndNavSource.kt # live nav data via osmAnd AIDL API
-    │   └── src/main/aidl/net/osmand/aidl/  # vendored osmAnd AIDL API (client copy, self-contained)
-    └── src/test/.../protocol/MapFrameTest.kt  # byte-exact encoder unit tests
+    ├── src/main/aidl/net/osmand/aidl/  # vendored osmAnd AIDL API (client copy, self-contained)
+    └── src/test/.../         # JVM unit tests (geometry, encoder, pbf parser)
 ```
 
-The osmAnd AIDL client copy lives under `app/src/main/aidl/net/osmand/aidl/` (156 self-contained `.aidl` + `.java` sources, no `OsmAnd-core` dependency, same shape as OsmAnd's own [Telegram module](https://github.com/osmandapp/OsmAnd/tree/master/OsmAnd-telegram)).
+The osmAnd AIDL client copy lives under `app/src/main/aidl/net/osmand/aidl/` (187 self-contained `.aidl` + `.java` sources, no `OsmAnd-core` dependency, same shape as OsmAnd's own [Telegram module](https://github.com/osmandapp/OsmAnd/tree/master/OsmAnd-telegram)).
 
 ## Setup Dev Env
 
@@ -121,10 +121,10 @@ IDF build and the host tests compile from.
 - **Native unit tests (no hardware needed):**
   ```bash
   cd firmware/test
-  g++ -std=c++11 -Wall -Wextra -Werror -O2 -I../src/nav test_nav_message.cpp -o /tmp/tnm && /tmp/tnm
-  g++ -std=c++11 -Wall -Wextra -Werror -O2 -I../src/map test_map_frame.cpp  -o /tmp/tmf && /tmp/tmf
+  g++ -std=c++17 -Wall -Wextra -O2 -I../src -I../src/nav -I../src/ble -I../src/map -I../src/libre-moto test_nav_message.cpp -o /tmp/tnm && /tmp/tnm
+  g++ -std=c++17 -Wall -Wextra -O2 -I../src -I../src/nav -I../src/ble -I../src/map -I../src/libre-moto test_map_frame.cpp  -o /tmp/tmf && /tmp/tmf
   ```
-  Full guide in [`firmware/README_TESTS.md`](firmware/README_TESTS.md).
+  Full guide (all six tests) in [`README_TESTS.md`](README_TESTS.md).
 
 ### Phone app (Phase C — implemented in `app/`)
 
@@ -135,8 +135,8 @@ IDF build and the host tests compile from.
   - `OsmAndNavSource` — reads turn text + distance + battery live from osmAnd via the official **AIDL API** (`net.osmand.aidl.OsmandAidlService`), no Broadcast-parsing, no proprietary core.
   - A third source (Organic Maps, Navit, …) needs no BLE changes.
 - **Wire format:** `protocol.NavData` (JSON, protocol §2) + `protocol.MapFrame` (binary, §4) — byte-exact mirrors of the firmware, cross-checked by `firmware/test/test_cross_kotlin.cpp`.
-- **Build system:** Gradle 8 + Kotlin DSL, single module, `local.properties` pins the SDK path.
-- **BLE:** platform `BluetoothLeScanner` + `BluetoothGatt`, MTU 512 (fallback 23), MapData chunked to fit.
+- **Build system:** Gradle 9 + Kotlin DSL, single module. `scripts/gradle-local.sh` fetches the Gradle distribution named in `gradle-wrapper.properties` (the wrapper jar is not committed) — set `JAVA_HOME` to a JDK 17 and run `scripts/gradle-local.sh assembleDebug` from anywhere.
+- **BLE:** platform `BluetoothLeScanner` + `BluetoothGatt`; the phone requests MTU 512, the display caps at 256 (protocol.md §1), MapData chunked to fit.
 - **License:** GPLv3 (firmware **and** phone app). Copyleft deliberately chosen.
 
 ## License
