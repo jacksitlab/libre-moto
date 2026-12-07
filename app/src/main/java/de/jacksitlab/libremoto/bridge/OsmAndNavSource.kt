@@ -28,6 +28,7 @@ import net.osmand.aidlapi.navigation.ARouteUpdateParams
 import net.osmand.aidlapi.navigation.ActiveRouteGeometry
 import net.osmand.aidlapi.navigation.GetActiveRouteParams
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.atan2
@@ -253,6 +254,14 @@ class OsmAndNavSource(
     /** Last GPS bearing in degrees × 10 (for MapFrame heading).
      *  Updated by refresh() from the Android LocationManager. */
     @Volatile private var headingDeg10: Int = 0
+    /** RAW route bearing (deg × 10, unsmoothed). The ESP32 frame rotation
+     *  needs the smoothed value (5 Hz snaps = jitter), but the Beeline
+     *  path must send the RAW course: the device has its own compass and
+     *  smooths itself — feeding the capped EMA made the map keep rotating
+     *  for seconds after every turn (user report: "hard rotation drift"). */
+    @Volatile private var rawHeadingDeg10: Int = 0
+    /** Refresh tick timestamp (for the interval-scaled zoom ramp). */
+    @Volatile private var lastRefreshMs = 0L
 
     override fun refresh() {
         // 1. Pull current route geometry (fast: a few hundred points, ~10 ms)
@@ -266,6 +275,7 @@ class OsmAndNavSource(
         val pts = routePoints
         if (pts.size >= 2) {
             val raw = ((bearingFromPolyline(pts) * 10).toInt() % 3600 + 3600) % 3600
+            rawHeadingDeg10 = raw
             if (!smoothHeadingValid) {
                 smoothHeadingDeg10 = raw
                 smoothHeadingValid = true
@@ -500,9 +510,16 @@ class OsmAndNavSource(
             else -> zoomTracking = false
         }
         if (zoomTracking) {
-            // ramp at most ±2 per tick toward the discrete level (no jump)
-            dynamicScale = if (kotlin.math.abs(diff) <= 2) target
-                           else dynamicScale + (if (diff > 0) 2 else -2)
+            // ramp rate is per-200 ms tick (5 Hz pump design); the Beeline
+            // pump runs at 1 Hz — the same ±2/tick would crawl AND (with the
+            // target wobbling at a level boundary) fire the zoom log every
+            // tick. Scale the step by the real tick interval instead.
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val dtTick = (nowMs - lastRefreshMs).coerceIn(0, 2000)
+            lastRefreshMs = nowMs
+            val rampStep = (2.0 * dtTick / 200.0).roundToInt().coerceAtLeast(2)
+            dynamicScale = if (kotlin.math.abs(diff) <= rampStep) target
+                           else dynamicScale + (if (diff > 0) rampStep else -rampStep)
             // AIDL-fallback query radius reference: half the visible
             // window (BEHIND_PX half of the 480-px circle ≈ 160-240 px
             // ahead of the vehicle centre at MAP_CY).
@@ -570,10 +587,23 @@ class OsmAndNavSource(
 
         // route + streets through the SHARED FrameBuilder (also used by the
         // end-to-end preview test — no divergence between test and app)
-        // BOUND to ~5 km of arc length: OsmAnd delivers the WHOLE remaining
-        // route — a long tour is 10k+ points, and every one of them was
-        // allocated, converted and clipped per frame at 5 Hz. The visible
-        // window needs ~1.2 km; 5 km is generous margin.
+        val route = boundedRoute(vehicle)
+        val streets = nearbyRoads.map { r ->
+            StreetRoad(r.roadType, r.points.map { LatLon(it.latitude, it.longitude) })
+        }
+        val trailSnapshot = synchronized(trail) { ArrayList(trail) }
+        return FrameBuilder.buildFrame(seq, headingDeg10, dynamicScale, route, streets, trailSnapshot) { line ->
+            log(resources.getString(R.string.log_osmand_frame, line))
+        }
+    }
+
+    /** BOUND to ~5 km of arc length: OsmAnd delivers the WHOLE remaining
+     *  route — a long tour is 10k+ points, and every one of them was
+     *  allocated, converted and clipped per frame at 5 Hz. The visible
+     *  window needs ~1.2 km; 5 km is generous margin. Starts at the
+     *  vehicle position. */
+    private fun boundedRoute(vehicle: ALatLon): ArrayList<LatLon> {
+        val pts = routePoints
         val route = ArrayList<LatLon>(1024)
         if (pts.size >= 2) {
             val lat0 = vehicle.latitude
@@ -589,13 +619,21 @@ class OsmAndNavSource(
                 if (acc >= 5000.0) break
             }
         }
-        val streets = nearbyRoads.map { r ->
-            StreetRoad(r.roadType, r.points.map { LatLon(it.latitude, it.longitude) })
-        }
-        val trailSnapshot = synchronized(trail) { ArrayList(trail) }
-        return FrameBuilder.buildFrame(seq, headingDeg10, dynamicScale, route, streets, trailSnapshot) { line ->
-            log(resources.getString(R.string.log_osmand_frame, line))
-        }
+        return route
+    }
+
+    /** Raw route/trail for the Beeline Moto II encoder: same bounded route
+     *  and trail snapshot the MapFrame path uses — no divergent data. */
+    override fun beelineGeometry(): BeelineGeometry? {
+        val pts = routePoints
+        if (pts.size < 2) return null
+        val vehicle = displayPos ?: pts[0]
+        return BeelineGeometry(
+            route = boundedRoute(vehicle),
+            trail = synchronized(trail) { ArrayList(trail) },
+            vehicle = LatLon(vehicle.latitude, vehicle.longitude),
+            headingDeg10 = rawHeadingDeg10,   // RAW course — the device smooths
+        )
     }
 
     override fun batteryPercent(): Int? {

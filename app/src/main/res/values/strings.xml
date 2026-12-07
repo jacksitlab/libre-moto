@@ -4,6 +4,9 @@
     <string name="menu">Menü</string>
     <string name="ble_status_connecting">Verbinde …</string>
     <string name="btn_retry">Erneut versuchen</string>
+    <string name="display_toggle">Anzeige: %1$s (tippen zum Wechseln)</string>
+    <string name="display_esp32">ESP32-Display</string>
+    <string name="display_beeline">Beeline Moto II</string>
     <string name="btn_retry_auto">Erneut versuchen (auto in %1$d s)</string>
     <string name="ble_searching">Suche LibreMoto-Display …</string>
     <string name="ble_attempt">Versuch %1$d</string>
@@ -104,7 +107,7 @@
     <string name="route_event_cancelled">ABGEHOLT</string>
     <string name="route_event_finished">FEKTIG</string>
     <string name="route_event_unknown">UNBEKANNT(%1$d)</string>
-    <string name="log_osmand_zoom">osmAnd: Zoom: %1$.0f km/h → Voraussicht %2$.0f m (Skala=%3$d)</string>
+    <string name="log_osmand_zoom">osmAnd: Zoom: %1$s km/h → Voraussicht %2$s m (Skala=%3$d)</string>
     <string name="log_lmm_covered">lmm: Route vollständig abgedeckt (%1$d Regionen)</string>
     <string name="log_lmm_not_covered">WARNUNG: keine Kartendaten für die Route bei %1$.4f, %2$.4f — bitte die Region in der App herunterladen! (Straßen über AIDL)</string>
     <string name="log_limit_set">Limit: %1$d km/h</string>

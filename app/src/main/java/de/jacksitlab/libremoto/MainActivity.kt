@@ -25,17 +25,26 @@ import de.jacksitlab.libremoto.bridge.SourceKind
 class MainActivity : AppCompatActivity() {
 
     private lateinit var ble: BleController
+    private lateinit var beeline: de.jacksitlab.libremoto.ble.BeelineController
     private lateinit var bleStatus: TextView
     private lateinit var bleDetail: TextView
     private lateinit var retryBtn: Button
     private lateinit var mapStatus: TextView
     private lateinit var logView: TextView
     private lateinit var logToggle: TextView
+    private lateinit var displayBtn: Button
     private var logVisible = false
 
     private val main = Handler(Looper.getMainLooper())
     private var connectAttempts = 0
     private var retryRunnable: Runnable? = null
+
+    // ---- display type (ESP32 board vs Beeline Moto II) ------------------
+    // The Beeline path swaps the BLE client AND the encoder (1 Hz protobuf
+    // blocks instead of 5 Hz JSON+frames). Persisted; toggling tears the
+    // stream down and reconnects with the other controller.
+    private val prefs by lazy { getSharedPreferences("libremoto", MODE_PRIVATE) }
+    private var useBeeline = false
 
     companion object {
         const val REQ_PERMS = 42
@@ -64,6 +73,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         ble = BleController(this, resources) { line -> AppLog.append(line) }
+        beeline = de.jacksitlab.libremoto.ble.BeelineController(this) { line -> AppLog.append(line) }
+        useBeeline = prefs.getString("display", "esp32") == "beeline"
 
         bleStatus = findViewById(R.id.ble_status)
         bleDetail = findViewById(R.id.ble_detail)
@@ -71,9 +82,11 @@ class MainActivity : AppCompatActivity() {
         mapStatus = findViewById(R.id.map_status)
         logView = findViewById(R.id.log)
         logToggle = findViewById(R.id.log_toggle)
+        displayBtn = findViewById(R.id.btn_display)
 
         retryBtn.setOnClickListener { autoConnect() }
         logToggle.setOnClickListener { toggleLog() }
+        displayBtn.setOnClickListener { toggleDisplay() }
 
         // Menu (⋮) top right: classic PopupMenu — deterministic
         // visible regardless of theme (the toolbar variant only ever
@@ -94,22 +107,61 @@ class MainActivity : AppCompatActivity() {
         // Build stamp: which code is installed? (git describe at build time)
         findViewById<TextView>(R.id.build_id).text = BuildStamp.id(this)
 
-        // connection state → UI
+        // connection state → UI (both controllers report into the same renderer;
+        // only the active one ever connects)
         ble.onConnectionChanged = { connected ->
             main.post {
-                renderConnection(connected)
-                if (!connected && StreamService.running) {
+                if (!useBeeline) renderConnection(connected)
+                if (!connected && StreamService.running && !useBeeline) {
                     StreamService.stop(this)
+                }
+            }
+        }
+        beeline.onConnectionChanged = { connected ->
+            main.post {
+                if (useBeeline) renderConnection(connected)
+                if (!connected && StreamService.running && useBeeline) {
+                    StreamService.stop(this)
+                    // the wedge rebuild in the controller only DISCONNECTS;
+                    // nothing reconnects on its own — rescan + connect here
+                    // (the device re-advertises once it is disconnected)
+                    autoConnect()
                 }
             }
         }
 
         ensurePerms()
         AppLog.subscribe(logListener)
+        renderDisplayBtn()
         autoConnect()
     }
 
     // ---- connection -------------------------------------------------
+
+    /** The display-typed controller that is allowed to connect. */
+    private val activeIsReady: Boolean
+        get() = if (useBeeline) beeline.isReady else ble.isReady
+
+    private fun toggleDisplay() {
+        useBeeline = !useBeeline
+        prefs.edit().putString("display", if (useBeeline) "beeline" else "esp32").apply()
+        renderDisplayBtn()
+        // full teardown + reconnect with the other controller
+        retryRunnable?.let { main.removeCallbacks(it) }
+        retryRunnable = null
+        if (StreamService.running) StreamService.stop(this)
+        ble.disconnect()
+        beeline.disconnect()
+        connectAttempts = 0
+        renderConnection(false)
+        autoConnect()
+    }
+
+    private fun renderDisplayBtn() {
+        displayBtn.text = getString(
+            R.string.display_toggle,
+            getString(if (useBeeline) R.string.display_beeline else R.string.display_esp32))
+    }
 
     private fun autoConnect() {
         // cancel any pending retry — one connect cycle at a time
@@ -119,10 +171,19 @@ class MainActivity : AppCompatActivity() {
         retryBtn.visibility = View.GONE
         bleStatus.text = getString(R.string.ble_searching)
         bleDetail.text = getString(R.string.ble_attempt, connectAttempts)
-        ble.startScan { _, address ->
-            main.post {
-                bleStatus.text = getString(R.string.ble_status_connecting)
-                ble.connect(address)
+        if (useBeeline) {
+            beeline.startScan { _, address ->
+                main.post {
+                    bleStatus.text = getString(R.string.ble_status_connecting)
+                    beeline.connect(address)
+                }
+            }
+        } else {
+            ble.startScan { _, address ->
+                main.post {
+                    bleStatus.text = getString(R.string.ble_status_connecting)
+                    ble.connect(address)
+                }
             }
         }
         // timeout: no connection after N s → retry (with backoff: the ESP32
@@ -130,7 +191,7 @@ class MainActivity : AppCompatActivity() {
         // it cannot advertise until its own supervision timeout fires
         // (seconds). Blind rescanning during that window finds nothing.
         val r = Runnable {
-            if (!ble.isReady) {
+            if (!activeIsReady) {
                 renderConnection(false)
                 // auto-retry with growing delay: 3 s, 6 s, 12 s … capped 30 s
                 val delay = (3000L * (1 shl (connectAttempts - 1).coerceAtMost(4)))
@@ -138,7 +199,7 @@ class MainActivity : AppCompatActivity() {
                 retryBtn.visibility = View.VISIBLE
                 retryBtn.text = getString(R.string.btn_retry_auto, (delay / 1000).toInt())
                 val rr = Runnable {
-                    if (!ble.isReady && retryBtn.visibility == View.VISIBLE) autoConnect()
+                    if (!activeIsReady && retryBtn.visibility == View.VISIBLE) autoConnect()
                 }
                 retryRunnable = rr
                 main.postDelayed(rr, delay)
@@ -155,15 +216,21 @@ class MainActivity : AppCompatActivity() {
             startStreamIfReady()
         } else {
             bleStatus.text = getString(R.string.ble_not_connected)
-            bleDetail.text = if (ble.adapterState().contains(getString(R.string.ble_adapter_off))) getString(R.string.ble_off) else getString(R.string.ble_not_found)
+            val state = if (useBeeline) beeline.adapterState() else ble.adapterState()
+            bleDetail.text = if (state.contains(getString(R.string.ble_adapter_off))) getString(R.string.ble_off) else getString(R.string.ble_not_found)
             retryBtn.visibility = View.VISIBLE
         }
     }
 
     private fun startStreamIfReady() {
-        if (!ble.isReady) return
         if (StreamService.running) return
-        StreamService.start(this, ble, navSource, mapOn = true)
+        if (useBeeline) {
+            if (!beeline.isReady) return
+            StreamService.startBeeline(this, beeline, navSource)
+        } else {
+            if (!ble.isReady) return
+            StreamService.start(this, ble, navSource, mapOn = true)
+        }
     }
 
     // The nav source: OsmAnd only (Mock removed from the UI; the factory
@@ -213,7 +280,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        renderConnection(ble.isReady)
+        renderConnection(activeIsReady)
         // keep the map status line fresh
         val mm = (application as LibreMotoApp).mapManager
         mapStatus.text = if (mm.loadedRegions().isEmpty()) getString(R.string.maps_none)

@@ -12,13 +12,16 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import de.jacksitlab.libremoto.ble.BeelineController
 import de.jacksitlab.libremoto.ble.BleController
 import de.jacksitlab.libremoto.ble.BleLog
+import de.jacksitlab.libremoto.bridge.BeelineFrameSource
 import de.jacksitlab.libremoto.bridge.NavSource
 import de.jacksitlab.libremoto.bridge.NavSourceFactory
 import de.jacksitlab.libremoto.bridge.SourceKind
 import de.jacksitlab.libremoto.protocol.NavData
 import de.jacksitlab.libremoto.protocol.NavType
+import de.jacksitlab.libremoto.protocol.beeline.BeelineEncoder
 
 /**
  * Foreground service that keeps the BLE stream alive when the app goes to background.
@@ -33,6 +36,9 @@ class StreamService : Service() {
         const val EXTRA_STOP = "stop"
 
         @Volatile var ble: BleController? = null
+        /** Non-null when the display type is Beeline Moto II — the ESP32
+         *  path is skipped entirely and the pump runs at 1 Hz. */
+        @Volatile var beeline: BeelineController? = null
         @Volatile var source: NavSource? = null
         @Volatile var mapEnabled: Boolean = false
         @Volatile var seq: Int = 0
@@ -40,8 +46,21 @@ class StreamService : Service() {
 
         fun start(ctx: Context, bleCtrl: BleController, navSource: NavSource, mapOn: Boolean) {
             ble = bleCtrl
+            beeline = null
             source = navSource
             mapEnabled = mapOn
+            startForeground(ctx)
+        }
+
+        fun startBeeline(ctx: Context, beelineCtrl: BeelineController, navSource: NavSource) {
+            ble = null
+            beeline = beelineCtrl
+            source = navSource
+            mapEnabled = false
+            startForeground(ctx)
+        }
+
+        private fun startForeground(ctx: Context) {
             val intent = Intent(ctx, StreamService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ctx.startForegroundService(intent)
@@ -110,7 +129,11 @@ class StreamService : Service() {
         val t = Thread {
             while (running) {
                 val cycleStart = android.os.SystemClock.elapsedRealtime()
-                try { pumpOnce() } catch (e: Exception) { Log.d(TAG, "pump: ${e.message}") }
+                try { pumpOnce() } catch (e: Exception) {
+                    // full stack: the bare message ("f != java.lang.String")
+                    // was undiagnosable from the log alone
+                    Log.d(TAG, "pump: ${e.javaClass.simpleName}: ${e.message}", e)
+                }
                 // FIXED TICTOC (the stutter fix): the old code slept a
                 // FLAT 200 ms ON TOP of the work (60+300 ms) -> a ~1.5 Hz
                 // pump. Now the sleep fills the REST of a 200 ms cycle:
@@ -149,8 +172,10 @@ class StreamService : Service() {
     private val beatIntervalMs = 5_000L
 
     private fun pumpOnce() {
-        val b = ble ?: return
+        val bl = beeline
         val s = source ?: return
+        if (bl != null) { pumpBeeline(bl, s); return }
+        val b = ble ?: return
         if (!b.isReady) return
 
         val t0 = android.os.SystemClock.elapsedRealtime()
@@ -201,6 +226,80 @@ class StreamService : Service() {
     }
 
     private var tickCounter = 0
+
+    // ---- Beeline Moto II path -------------------------------------------
+    // The official app pushes ONE block per second (nav commands + Map +
+    // Features + EOT, 1.000 s median cadence in the capture). The pump loop
+    // stays at 200 ms; the Beeline branch only emits when a full second has
+    // passed — refresh() (binder into OsmAnd) then also runs at 1 Hz.
+    @Volatile private var blLastEmitMs = 0L
+    private var blRefId = 0
+    @Volatile private var blMapScreen = false
+    @Volatile private var blLastManeuverName: String? = null
+    private var blEmitCount = 0L
+    private var blBattMs = 0L
+    @Volatile private var blPhoneBatt: Int? = null
+
+    private fun pumpBeeline(bl: BeelineController, s: NavSource) {
+        if (!bl.isReady) return
+        val now = System.currentTimeMillis()
+        if (now - blLastEmitMs < 1000) return
+        blLastEmitMs = now
+
+        // KEEP-ALIVE runs ALWAYS (idle included): the official capture sends
+        // SET_PHONE_APP_STATUS every ~15-30 s even before the ride — the
+        // display uses it as its liveness signal at HOME too, not only on
+        // the map screen.
+        blEmitCount++
+        if (blEmitCount % 15L == 0L) {
+            // 0 = FOREGROUND_OR_RIDING (official value); 1 = BACKGROUND and
+            // put the display to sleep
+            bl.sendSingle(de.jacksitlab.libremoto.protocol.beeline.cmdSetPhoneAppStatus(0))
+        }
+
+        s.refresh()
+        val nav = s.navData()
+        if (!s.isNavigating) {
+            if (blMapScreen) {
+                blMapScreen = false
+                bl.sendBlock(BeelineEncoder.idleBlock())
+            }
+            return
+        }
+        if (!blMapScreen) {
+            blMapScreen = true
+            bl.sendBlock(BeelineEncoder.enterMapScreen())
+        }
+        // phone battery: 1/min like the official app
+        if (now - blBattMs >= 30_000) {
+            blBattMs = now
+            blPhoneBatt = s.batteryPercent()
+        }
+        val geo = s.beelineGeometry()
+        val routePts = geo?.let {
+            // EXACT vehicle vertex (see anchoredPiece): the device paints the
+            // vehicle-nearest polyline in its white "your street" style
+            BeelineFrameSource.anchoredPiece(it.route, it.vehicle)
+        }
+        val trailPts = geo?.let {
+            // the trail list is most-recent-first (trail[0] at the vehicle)
+            BeelineFrameSource.featurePieces(it.trail, it.vehicle).firstOrNull()
+        }
+        val heading = geo?.headingDeg10 ?: 0
+        val speed = nav.speedKmh ?: 0
+        val beep = nav.maneuver?.wire != blLastManeuverName && nav.maneuver != null
+        blLastManeuverName = nav.maneuver?.wire
+        blRefId = BeelineEncoder.nextReferenceId(blRefId)
+        val block = BeelineEncoder.fullBlock(
+            nav, heading, speed, blPhoneBatt, blRefId,
+            routePts ?: emptyList(), trailPts ?: emptyList(), beep)
+        // KEEP-AWAKE: the official app sends SET_PHONE_APP_STATUS
+        // FOREGROUND_OR_RIDING every ~15 s (219x in the 50-min capture) —
+        // the display evidently uses it as its "phone is riding" liveness
+        // signal and SLEEPS without it (first on-device test: sleep after
+        // a few minutes when it was only sent once at connect).
+        bl.sendBlock(block)
+    }
 
     private fun nextSeq(): Int { val v = seq; seq = (seq + 1) % 256; return v }
 

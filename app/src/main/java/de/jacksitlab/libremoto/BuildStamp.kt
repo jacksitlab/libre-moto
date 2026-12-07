@@ -21,9 +21,10 @@ import android.content.Context
  *   10 — installed tab as table: name/status/size columns, zebra rows,
  *        tap → action sheet (update/delete)
  *   11 — Android 13+ notification permission; phone battery in NavData
+ *   12 — display-type toggle (ESP32 / Beeline Moto II) on the start screen
  */
 object BuildStamp {
-    const val UI_VERSION = 11
+    const val UI_VERSION = 12
     fun id(ctx: Context): String = try {
         val pkg = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         "UI v$UI_VERSION · ${pkg.versionName}"

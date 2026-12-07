@@ -12,6 +12,16 @@ package de.jacksitlab.libremoto.bridge
 import de.jacksitlab.libremoto.protocol.MapFrame
 import de.jacksitlab.libremoto.protocol.NavData
 
+/** Raw route/trail for alternate display encoders (Beeline Moto II).
+ *  Route and trail are WGS84 polylines; the trail is most-recent-first
+ *  (trail[0] is the point nearest the vehicle). */
+data class BeelineGeometry(
+    val route: List<LatLon>,
+    val trail: List<LatLon>,
+    val vehicle: LatLon,
+    val headingDeg10: Int,
+)
+
 interface NavSource {
     /** Human readable identity, shown in the UI + logs. */
     val label: String
@@ -33,6 +43,10 @@ interface NavSource {
 
     /** Battery % of the phone, if cheaply readable. */
     fun batteryPercent(): Int?
+
+    /** Raw route/trail for the Beeline Moto II encoder. Null when the source
+     *  has no route. Only consumed when the display type is Beeline. */
+    fun beelineGeometry(): BeelineGeometry? = null
 
     fun start()
     fun stop()

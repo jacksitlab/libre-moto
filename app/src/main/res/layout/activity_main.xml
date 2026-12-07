@@ -64,6 +64,17 @@
         android:text="@string/btn_retry"
         android:visibility="gone" />
 
+    <!-- Display type toggle: ESP32 board vs Beeline Moto II. Tapping tears
+         the stream down and reconnects with the other BLE client. -->
+    <Button
+        android:id="@+id/btn_display"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="12dp"
+        android:minWidth="200dp"
+        android:text="@string/display_toggle" />
+
     <!-- Maps/route status line near the bottom, subtle -->
     <TextView
         android:id="@+id/map_status"
