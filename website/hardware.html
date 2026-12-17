@@ -146,6 +146,10 @@
               <div class="board-name">Waveshare AMOLED 1.75C</div>
               <div class="board-tagline">AMOLED · In Arbeit</div>
             </button>
+            <button class="board-btn" data-board="beeline" onclick="selectBoard('beeline')">
+              <div class="board-name">Beeline Moto II</div>
+              <div class="board-tagline">Originale Hardware · In Arbeit</div>
+            </button>
           </div>
         </div>
       </div>
@@ -218,6 +222,18 @@
         power: { de: "5 V über USB-C, optional 3,7 V LiPo-Batterie", en: "5 V via USB-C, optional 3.7 V LiPo battery" },
         link: { de: "Bluetooth Low Energy (GATT-Server), Wi-Fi", en: "Bluetooth Low Energy (GATT server), Wi-Fi" },
         size: { de: "Badge-Style Aluminium-Gehäuse", en: "Badge-style aluminum case" }
+      },
+      beeline: {
+        title: { de: "Technische Daten (Beeline Moto II)", en: "Specs (Beeline Moto II)" },
+        status: { de: "In Arbeit", en: "In progress" },
+        statusClass: "status-progress",
+        mcu: { de: "Geschlossenes Gerät (proprietäre Hardware) — kein Firmware-Flash nötig, die LibreMoto-App steuert es direkt per BLE an", en: "Closed device (proprietary hardware) — no firmware flashing needed, the LibreMoto app drives it directly over BLE" },
+        display: { de: "1,45″ IPS TFT, 412×412 px, rund, ultrahell mit Anti-Reflex- und Hydrophob-Beschichtung", en: "1.45″ IPS TFT, 412×412 px, round, ultra-bright with anti-reflective and hydrophobic coating" },
+        touch: { de: "Original-Bedienung des Geräts bleibt unverändert — die App liefert nur Route, Karte und Navigation", en: "The device's original controls stay as they are — the app only supplies route, map and navigation" },
+        extra: { de: "Kompass-Modus, IP67, 600-mAh-Akku (bis 14 h) — BLE-Protokoll in der LibreMoto-App selbst implementiert (reverse-engineered), ohne Beeline-App und Cloud", en: "Compass mode, IP67, 600 mAh battery (up to 14 h) — BLE protocol implemented in the LibreMoto app itself (reverse-engineered), without the Beeline app and cloud" },
+        power: { de: "USB-C, Ladekontakte (Pogo-Pins) im Powered Mount", en: "USB-C, charging contacts (pogo pins) in the powered mount" },
+        link: { de: "Bluetooth Low Energy (GATT-Server am Gerät)", en: "Bluetooth Low Energy (GATT server on the device)" },
+        size: { de: "Ø 53 × 20,5 mm, 42 g (Plastik) / 60 g (Metall)", en: "Ø 53 × 20.5 mm, 42 g (plastic) / 60 g (metal)" }
       }
     };
 

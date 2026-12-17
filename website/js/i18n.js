@@ -90,8 +90,8 @@
     },
     "home-status-title": { de: "Projektstatus", en: "Project status" },
     "home-status-text": {
-      de: "LibreMoto ist aktiv in Entwicklung. Firmware und App sind funktionsfähig und auf echter Hardware im Einsatz — der erste Release (v0.1.0) steht noch aus.",
-      en: "LibreMoto is under active development. Firmware and app are functional and running on real hardware — the first release (v0.1.0) is still pending."
+      de: "LibreMoto ist aktiv in Entwicklung. Firmware und App sind funktionsfähig und auf echter Hardware im Einsatz — der erste Release (v0.1.0) steht noch aus. Unterstützung des originalen Beeline Moto II ist in Arbeit: die App implementiert das BLE-Protokoll des Geräts und sendet Navigation und Karte direkt dorthin.",
+      en: "LibreMoto is under active development. Firmware and app are functional and running on real hardware — the first release (v0.1.0) is still pending. Support for the original Beeline Moto II is in progress: the app implements the device's BLE protocol and sends navigation and map straight to it."
     },
     "home-status-btn": { de: "Roadmap im Repo", en: "Roadmap in the repo" },
 
@@ -238,6 +238,11 @@
       de: "GPLv3 — Firmware und App, absichtlich Copyleft: Aus diesem Code darf kein geschlossenes Produkt gebaut werden. „Beeline“ ist eine Marke ihrer Eigentümer; LibreMoto ist unabhängig und nicht affiliiert.",
       en: "GPLv3 — firmware and app, deliberately copyleft: no closed product may be built from this code. “Beeline” is a trademark of its owners; LibreMoto is independent and not affiliated."
     },
+    "faq-q10": { de: "Kann ich das originale Beeline Moto II verwenden?", en: "Can I use the original Beeline Moto II?" },
+    "faq-a10": {
+      de: "Ja — daran wird gearbeitet. Die LibreMoto-App implementiert das BLE-Protokoll des Moto II selbst und kann so Route und minimalistische Karte von OsmAnd direkt auf das originale Display senden — ohne Beeline-App, ohne Konto, ohne Cloud. Der Protokoll-Backend-Kern liegt im Repository; die Unterstützung gilt als in Arbeit, bis sie stabil im Alltag läuft.",
+      en: "Yes — work is in progress. The LibreMoto app implements the Moto II's BLE protocol itself and can send the OsmAnd route and minimalist map straight to the original display — without the Beeline app, no account, no cloud. The protocol backend core is in the repository; support counts as in progress until it is stable in daily use."
+    },
     "faq-q9": { de: "Wie kann ich beitragen?", en: "How can I contribute?" },
     "faq-a9": {
       de: "Issues und Pull Requests im Repository sind willkommen — besonders rund um neue Boards (HAL-Treiber), Kartenfilter und UX. Der Status der Meilensteine steht im README.",
@@ -256,6 +261,9 @@
       btn.classList.toggle("active", btn.getAttribute("data-lang") === lang);
     });
     try { localStorage.setItem("lm-lang", lang); } catch (e) { /* private mode */ }
+    /* pages with their own per-language data (hardware.html boardSpecs)
+       listen on this event to re-render their inline content */
+    document.dispatchEvent(new CustomEvent("lm-lang-changed", { detail: lang }));
   }
 
   function initialLang() {
